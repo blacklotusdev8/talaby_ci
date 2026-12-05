@@ -17,7 +17,7 @@ jobs:
           token: ${{ secrets.APP_REPO_TOKEN }}
           path: app
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
+        with: { distribution: temurin, java-version: 21 }
       - name: SDK platform 36
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
