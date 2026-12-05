@@ -5,6 +5,9 @@ on:
       ref:
         description: ref of the private app repo to build
         default: main
+      orig_ref:
+        description: commit of the original app as sent, for the update-in-place check
+        default: 7b9c90094f647b714240220e3046c27848f63ec9
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -16,17 +19,32 @@ jobs:
           ref: ${{ inputs.ref }}
           token: ${{ secrets.APP_REPO_TOKEN }}
           path: app
+      - uses: actions/checkout@v4
+        with:
+          repository: blacklotusdev8/talaby
+          ref: ${{ inputs.orig_ref }}
+          token: ${{ secrets.APP_REPO_TOKEN }}
+          path: orig
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - name: SDK platform 36
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;36.0.0" > /dev/null
-      - name: Debug keystore (generated, never committed)
-        working-directory: app
-        run: keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      - name: Persistent signing key (from secret, never regenerated)
+        env:
+          KS: ${{ secrets.APP_KEYSTORE_B64 }}
+        run: |
+          test -n "$KS"
+          echo "$KS" | base64 -d > app/debug.keystore
+          cp app/debug.keystore orig/debug.keystore
+          keytool -list -keystore app/debug.keystore -storepass android | grep -i 'fingerprint'
+          echo "VERSION_CODE=$((100 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Unit tests
+      - name: Build original app as sent (same key), for the update check
+        working-directory: orig
+        run: chmod +x gradlew && ./gradlew assembleDebug
+      - name: Unit tests (includes v3 to v4 migration test)
         working-directory: app
         run: ./gradlew testDebugUnitTest --stacktrace
       - name: Assemble debug
@@ -46,6 +64,7 @@ jobs:
           disable-animations: true
           working-directory: app
           script: |
+            bash scripts/migrate_check.sh shots ../orig/app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/app-debug.apk
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             bash scripts/e2e.sh shots
       - name: Push results to private repo branch ci-out
