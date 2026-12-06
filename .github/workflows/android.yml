@@ -58,6 +58,20 @@ jobs:
         run: |
           ./gradlew assembleDebug --stacktrace
           cp app/build/outputs/apk/debug/app-debug.apk ../talaby-migrate.apk
+      - name: Build slim release APK of the migration app (not debuggable, shrunk, same key)
+        working-directory: app
+        env:
+          APP_ID: com.ais.talaby.migrate
+          APP_LABEL: "طلابي (ترحيل)"
+          MINIFY: "1"
+          KEYSTORE_PATH: ${{ github.workspace }}/app/debug.keystore
+          STORE_PASSWORD: android
+          KEY_PASSWORD: android
+          KEY_ALIAS: androiddebugkey
+        run: |
+          ./gradlew assembleRelease --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk ../talaby-migrate-release.apk
+          ls -l ../talaby-migrate-release.apk
       - name: Rebuild normal APK
         working-directory: app
         run: ./gradlew assembleDebug --stacktrace
@@ -78,6 +92,7 @@ jobs:
             bash scripts/migrate_check.sh shots ../orig/app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/app-debug.apk
             bash scripts/his_check.sh shots ci-inputs/his-installed.apk app/build/outputs/apk/debug/app-debug.apk
             bash scripts/side_check.sh shots ci-inputs/his-installed.apk ../talaby-migrate.apk
+            bash scripts/picker_check.sh shots-release ../talaby-migrate-release.apk
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             bash scripts/e2e.sh shots
       - name: Push results to private repo branch ci-out
@@ -85,9 +100,10 @@ jobs:
         env:
           TOKEN: ${{ secrets.APP_REPO_TOKEN }}
         run: |
-          mkdir -p out/shots && cp -r app/shots/. out/shots/ 2>/dev/null || true
+          mkdir -p out/shots out/shots-release && cp -r app/shots/. out/shots/ 2>/dev/null || true
+          cp -r app/shots-release/. out/shots-release/ 2>/dev/null || true
           cp app/app/build/outputs/apk/debug/*.apk out/ 2>/dev/null || true
-          cp talaby-migrate.apk out/ 2>/dev/null || true
+          cp talaby-migrate.apk talaby-migrate-release.apk out/ 2>/dev/null || true
           mkdir -p out/reports && cp -r app/app/build/reports/tests/. out/reports/ 2>/dev/null || true
           cd out && git init -q -b ci-out && git config user.name ci && git config user.email ci@example.com
           git add -A && git commit -qm "ci-out ${{ github.run_id }} for ${{ inputs.ref }}"
