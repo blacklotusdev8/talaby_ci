@@ -1,0 +1,39 @@
+name: picker
+on:
+  workflow_dispatch:
+jobs:
+  picker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: blacklotusdev8/talaby
+          ref: main
+          token: ${{ secrets.APP_REPO_TOKEN }}
+          path: app
+      - name: Fetch the migration APK from the public release
+        run: curl -sL -o app/talaby-migrate.apk https://github.com/blacklotusdev8/talaby_ci/releases/download/v2.1-migrate/talaby-migrate.apk && ls -l app/talaby-migrate.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Emulator run
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          working-directory: app
+          script: bash scripts/picker_check.sh shots talaby-migrate.apk
+      - name: Push results to private repo branch ci-out-picker
+        if: always()
+        env:
+          TOKEN: ${{ secrets.APP_REPO_TOKEN }}
+        run: |
+          mkdir -p out && cp -r app/shots out/shots 2>/dev/null || true
+          cd out && git init -q -b ci-out-picker && git config user.name ci && git config user.email ci@example.com
+          git add -A && git commit -qm "picker ${{ github.run_id }}"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/blacklotusdev8/talaby.git" ci-out-picker
